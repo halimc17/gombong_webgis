@@ -14,8 +14,11 @@
     #layers{max-height:60vh;overflow-y:auto;margin-top:10px;}
     .layer-item{margin:4px 0;padding:6px;background:#f5f5f5;border-radius:3px;display:flex;align-items:center;cursor:pointer;border:1px solid #ddd;}
     .layer-item:hover{background:#e8e8e8;}
+    .layer-group-header{margin:8px 0 4px 0;padding:6px;background:#e3f2fd;border-radius:4px;display:flex;align-items:center;cursor:pointer;border:1px solid #90caf9;font-weight:600;}
+    .layer-group-header:hover{background:#bbdefb;}
+    .layer-group-content{margin-left:16px;border-left:2px solid #90caf9;padding-left:8px;}
     .badge{flex:1;font-size:12px;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-    .check{width:16px;height:16px;border:1px solid #999;margin-right:8px;border-radius:3px;display:inline-block;background:#fff;}
+    .check{width:16px;height:16px;border:1px solid #999;margin-right:8px;border-radius:3px;display:inline-block;background:#fff;flex-shrink:0;}
     .check.enabled{background:#1976d2;border-color:#1976d2;position:relative;}
     .check.enabled::after{content:'';position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid white;border-width:0 2px 2px 0;transform:rotate(45deg);}
     #fileInput{display:none}
@@ -181,7 +184,7 @@ window.onload = function() {
         
         map.addLayer(layer);
         app.oLayers.push(layer);
-        addLayerToggle(o.name, layer);
+        addLayerToggle(o.name, layer, true); // true = tandai sebagai ORTHOPHOTO
       } catch (err) {
         console.warn('Gagal memuat image layer:', o.name, err);
       }
@@ -191,12 +194,48 @@ window.onload = function() {
   loadAllImages();
 
   // --- 5. Toggle List UI ---
-  function addLayerToggle(name, layer) {
-    const list = document.getElementById('layerList');
+  // Inisialisasi struktur Group
+  const listContainer = document.getElementById('layerList');
+  
+  // Buat grup Orthophoto
+  const orthoGroupHeader = document.createElement('div');
+  orthoGroupHeader.className = 'layer-group-header';
+  orthoGroupHeader.innerHTML = `<span class="check enabled" id="check-group-ortho"></span><span class="badge">📂 ORTHOPHOTO</span>`;
+  
+  const orthoGroupContent = document.createElement('div');
+  orthoGroupContent.className = 'layer-group-content';
+  orthoGroupContent.id = 'group-ortho';
+  
+  // Saat grup diklik, toggle semua layer di dalamnya
+  orthoGroupHeader.onclick = function() {
+    const isGroupEnabled = orthoGroupHeader.querySelector('.check').classList.contains('enabled');
+    const newState = !isGroupEnabled; // toggle state
+    
+    // update checklist grup
+    orthoGroupHeader.querySelector('.check').className = 'check ' + (newState ? 'enabled' : '');
+    
+    // ambil semua layer dalam grup ini dan set visibility di map
+    app.oLayers.forEach(l => {
+      if (l.get('isOrthophoto')) {
+        l.setVisible(newState);
+      }
+    });
+    
+    // update semua checklist di UI untuk anak-anaknya
+    const childChecks = orthoGroupContent.querySelectorAll('.check');
+    childChecks.forEach(c => {
+      c.className = 'check ' + (newState ? 'enabled' : '');
+    });
+  };
+
+  listContainer.appendChild(orthoGroupHeader);
+  listContainer.appendChild(orthoGroupContent);
+
+  function addLayerToggle(name, layer, isOrtho = false) {
+    layer.set('isOrthophoto', isOrtho); // Tandai properti layer
+    
     const div = document.createElement('div');
     div.className = 'layer-item';
-    const safeId = 'item-' + name.replace(/[^a-zA-Z0-9]/g, '-');
-    div.id = safeId;
     
     const isVis = layer.getVisible();
     div.innerHTML = `<span class="check ${isVis ? 'enabled' : ''}"></span>
@@ -204,11 +243,28 @@ window.onload = function() {
     
     div.onclick = function() {
       const vis = layer.getVisible();
-      layer.setVisible(!vis);
-      div.querySelector('.check').className = 'check ' + (!vis ? 'enabled' : '');
+      const newState = !vis;
+      layer.setVisible(newState);
+      div.querySelector('.check').className = 'check ' + (newState ? 'enabled' : '');
+      
+      // Jika salah satu child dimatikan, uncheck group header (opsional/logic umum)
+      if (isOrtho && !newState) {
+         orthoGroupHeader.querySelector('.check').className = 'check';
+      } else if (isOrtho && newState) {
+         // Cek jika semua menyala
+         const allOrthoVisible = app.oLayers.filter(l => l.get('isOrthophoto')).every(l => l.getVisible());
+         if (allOrthoVisible) {
+           orthoGroupHeader.querySelector('.check').className = 'check enabled';
+         }
+      }
     };
     
-    list.appendChild(div);
+    if (isOrtho) {
+      orthoGroupContent.appendChild(div);
+    } else {
+      // Sisipkan di luar grup (di bawah)
+      listContainer.appendChild(div);
+    }
   }
 
   // --- 6. Event Upload Layer ---
