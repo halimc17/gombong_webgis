@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8"/>
+  <title>WEBGIS PT.SKL Gombong Jawa Tengah</title>
+  <!-- Load Google Fonts Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/ol@7.5.0/ol.css"/>
+  <style>
+    html,body,#map{margin:0;padding:0;width:100%;height:100vh;overflow:hidden;font-family: 'Inter', sans-serif;}
+    #toolbar{position:absolute;top:10px;left:10px;background:rgba(255,255,255,0.95);padding:10px;border-radius:6px;z-index:1000;box-shadow:0 2px 6px rgba(0,0,0,0.3);max-width:300px;font-family: 'Inter', sans-serif;}
+    #layers{max-height:60vh;overflow-y:auto;margin-top:10px;}
+    .layer-item{margin:4px 0;padding:6px;background:#f5f5f5;border-radius:3px;display:flex;align-items:center;cursor:pointer;border:1px solid #ddd;}
+    .layer-item:hover{background:#e8e8e8;}
+    .badge{flex:1;font-size:12px;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .check{width:16px;height:16px;border:1px solid #999;margin-right:8px;border-radius:3px;display:inline-block;background:#fff;}
+    .check.enabled{background:#1976d2;border-color:#1976d2;position:relative;}
+    .check.enabled::after{content:'';position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid white;border-width:0 2px 2px 0;transform:rotate(45deg);}
+    #fileInput{display:none}
+    .btn{background:#1976d2;color:#fff;padding:8px 12px;border-radius:4px;margin:2px 0;cursor:pointer;border:none;width:100%;font-weight:bold;}
+    .btn:hover{background:#1565c0;}
+  </style>
+  <script src="https://unpkg.com/ol@7.5.0/dist/ol.js"></script>
+</head>
+<body>
+<div id="toolbar">
+  <button class="btn" id="addLayerBtn">+ Tambah Layer Baru</button>
+  <input type="file" id="fileInput" multiple accept=".geojson,.json,.shp,.tif,.jpg,.jpeg,.png"/>
+  <div id="layers">
+    <div style="font-size:14px;font-weight:bold;margin-bottom:6px;border-bottom:1px solid #ccc;padding-bottom:4px;">Layers</div>
+    <div id="layerList"></div>
+  </div>
+</div>
+<div id="map"></div>
+
+<script>
+window.onload = function() {
+  if (typeof ol === 'undefined') {
+    alert("Error: OpenLayers gagal dimuat dari CDN.");
+    return;
+  }
+
+  const app = {
+    oLayers: [],
+  };
+
+  // --- Helper: Menghilangkan Background Putih pada Image (Chromakey) ---
+  function makeWhiteTransparent(imgElement, callback) {
+    const canvas = document.createElement('canvas');
+    canvas.width = imgElement.width;
+    canvas.height = imgElement.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(imgElement, 0, 0);
+    
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = imgData.data;
+    
+    // threshold: toleransi warna putih (JPEG kompresi menghasilkan warna tidak persis 255)
+    // 240 ke atas akan dianggap putih dan dibuat transparan
+    const threshold = 248; 
+    
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i+1];
+      const b = data[i+2];
+      
+      if (r >= threshold && g >= threshold && b >= threshold) {
+        data[i+3] = 0; // Set Alpha = 0 (transparan)
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    callback(canvas.toDataURL());
+  }
+
+  // Custom Image Load Function untuk merubah putih -> transparan secara dinamis
+  function customImageLoad(image, src) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = src;
+    img.onload = function() {
+      makeWhiteTransparent(img, function(transparentDataUrl) {
+        image.getImage().src = transparentDataUrl;
+      });
+    };
+  }
+
+  // --- 1. Basemap (OpenStreetMap) ---
+  const basemap = new ol.layer.Tile({
+    title: 'OpenStreetMap',
+    source: new ol.source.OSM()
+  });
+
+  // --- 2. Vector Layer (boundaries.geojson) ---
+  const vectorSource = new ol.source.Vector({
+    url: 'boundaries.geojson',
+    format: new ol.format.GeoJSON()
+  });
+
+  const vectorLayer = new ol.layer.Vector({
+    title: 'Batas Wilayah Estimasi',
+    source: vectorSource,
+    style: new ol.style.Style({
+      stroke: new ol.style.Stroke({
+        color: '#e53935',
+        width: 3,
+        lineDash: [12, 8]
+      })
+    }),
+    zIndex: 100
+  });
+
+  // --- 3. Inisialisasi Map ---
+  const map = new ol.Map({
+    target: 'map',
+    layers: [basemap, vectorLayer],
+    view: new ol.View({
+      center: ol.proj.fromLonLat([109.4688, -7.6291]),
+      zoom: 14
+    })
+  });
+
+  // Auto zoom fit
+  vectorSource.once('change', function() {
+    if (vectorSource.getState() === 'ready') {
+      const extent = vectorSource.getExtent();
+      if (extent && !ol.extent.isEmpty(extent)) {
+        map.getView().fit(extent, {padding: [50, 50, 50, 50], duration: 1000});
+      }
+    }
+  });
+
+  // Daftarkan layer dasar ke list UI
+  app.oLayers.push(basemap, vectorLayer);
+  addLayerToggle('OpenStreetMap', basemap);
+  addLayerToggle('Batas Wilayah Estimasi', vectorLayer);
+
+  // --- 4. Load Orthomosaic Statis ---
+  const orthoFiles = [
+    {name: 'Blok 10', base: 'Blok10_ortho_FriAug07042041062245'},
+    {name: 'Blok 8 & 9', base: 'blok89_ortho_FriAug07041830316019'},
+    {name: 'Map 1 A', base: 'Map1_ortho_FriAug07034133500887'},
+    {name: 'Map 1 B', base: 'Map1_ortho_FriAug07035357948152'},
+    {name: 'Gardu Induk', base: 'GarduInduk_ortho_FriAug07042420710957'},
+    {name: 'Blok 11 & 12', base: 'blok1112_ortho_FriAug07042400583660'}
+  ];
+
+  async function loadAllImages() {
+    for (const o of orthoFiles) {
+      const jpgUrl = o.base + '.jpg';
+      const tfwUrl = o.base + '.tfw';
+      
+      try {
+        const tfwResp = await fetch(tfwUrl);
+        if (!tfwResp.ok) throw new Error('TFW file 404');
+        const tfwTxt = await tfwResp.text();
+        const [a, b, c, d, e, f] = tfwTxt.trim().split(/\s+/).map(Number);
+        
+        const img = new Image();
+        img.src = jpgUrl;
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+        
+        const minX = e;
+        const maxY = f;
+        const maxX = e + (img.width * a);
+        const minY = f + (img.height * d);
+        const extent = [minX, minY, maxX, maxY];
+        
+        const layer = new ol.layer.Image({
+          title: o.name,
+          source: new ol.source.ImageStatic({
+            url: jpgUrl,
+            imageExtent: extent,
+            projection: 'EPSG:3857',
+            imageLoadFunction: customImageLoad // Hilangkan putih secara realtime
+          }),
+          zIndex: 10,
+          visible: true
+        });
+        
+        map.addLayer(layer);
+        app.oLayers.push(layer);
+        addLayerToggle(o.name, layer);
+      } catch (err) {
+        console.warn('Gagal memuat image layer:', o.name, err);
+      }
+    }
+  }
+
+  loadAllImages();
+
+  // --- 5. Toggle List UI ---
+  function addLayerToggle(name, layer) {
+    const list = document.getElementById('layerList');
+    const div = document.createElement('div');
+    div.className = 'layer-item';
+    const safeId = 'item-' + name.replace(/[^a-zA-Z0-9]/g, '-');
+    div.id = safeId;
+    
+    const isVis = layer.getVisible();
+    div.innerHTML = `<span class="check ${isVis ? 'enabled' : ''}"></span>
+                     <span class="badge" title="${name}">${name}</span>`;
+    
+    div.onclick = function() {
+      const vis = layer.getVisible();
+      layer.setVisible(!vis);
+      div.querySelector('.check').className = 'check ' + (!vis ? 'enabled' : '');
+    };
+    
+    list.appendChild(div);
+  }
+
+  // --- 6. Event Upload Layer ---
+  document.getElementById('addLayerBtn').onclick = function() {
+    document.getElementById('fileInput').click();
+  };
+
+  document.getElementById('fileInput').onchange = async function(e) {
+    const files = e.target.files;
+    if (!files.length) return;
+    
+    const fileMap = {};
+    for (const file of files) {
+      fileMap[file.name.toLowerCase()] = file;
+    }
+    
+    for (const f of files) {
+      const name = f.name.toLowerCase();
+      
+      // GeoJSON
+      if (name.endsWith('.geojson') || name.endsWith('.json')) {
+        try {
+          const txt = await f.text();
+          const vecLayer = new ol.layer.Vector({
+            title: f.name,
+            source: new ol.source.Vector({
+              features: new ol.format.GeoJSON().readFeatures(txt, {featureProjection: 'EPSG:3857'})
+            }),
+            style: new ol.style.Style({
+              stroke: new ol.style.Stroke({color: '#00cc00', width: 3}),
+              fill: new ol.style.Fill({color: 'rgba(0,204,0,0.2)'})
+            }),
+            zIndex: 101
+          });
+          map.addLayer(vecLayer);
+          app.oLayers.push(vecLayer);
+          addLayerToggle(f.name, vecLayer);
+          
+          const extent = vecLayer.getSource().getExtent();
+          if (extent && !ol.extent.isEmpty(extent)) {
+            map.getView().fit(extent, {padding: [50, 50, 50, 50], duration: 500});
+          }
+        } catch (err) {
+          alert('Gagal load file: ' + f.name);
+        }
+      }
+      // Image
+      else if (name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.png')) {
+        const baseName = name.replace(/\.(jpg|jpeg|png)$/, '');
+        const tfwFile = fileMap[baseName + '.tfw'] || fileMap[baseName + '.jgw'] || fileMap[baseName + '.pgw'];
+        
+        if (!tfwFile) {
+          alert(`File ${f.name} tidak memiliki file world .tfw / .jgw`);
+          continue;
+        }
+        
+        try {
+          const tfwTxt = await tfwFile.text();
+          const [a, b, c, d, e, yf] = tfwTxt.trim().split(/\s+/).map(Number);
+          
+          const imgURL = URL.createObjectURL(f);
+          const img = new Image();
+          img.src = imgURL;
+          await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+          
+          const minX = e;
+          const maxY = yf;
+          const maxX = e + (img.width * a);
+          const minY = yf + (img.height * d);
+          const extent = [minX, minY, maxX, maxY];
+          
+          const imgLayer = new ol.layer.Image({
+            title: f.name,
+            source: new ol.source.ImageStatic({
+              url: imgURL,
+              imageExtent: extent,
+              projection: 'EPSG:3857',
+              imageLoadFunction: customImageLoad // Hilangkan putih saat upload juga
+            }),
+            zIndex: 11
+          });
+          
+          map.addLayer(imgLayer);
+          app.oLayers.push(imgLayer);
+          addLayerToggle(f.name, imgLayer);
+          map.getView().fit(extent, {duration: 500});
+        } catch (err) {
+          alert('Gagal memuat image: ' + f.name);
+        }
+      }
+    }
+    e.target.value = '';
+  };
+};
+</script>
+</body>
+</html>
