@@ -124,77 +124,7 @@ window.onload = function() {
     })
   });
 
-  // Auto zoom fit
-  vectorSource.once('change', function() {
-    if (vectorSource.getState() === 'ready') {
-      const extent = vectorSource.getExtent();
-      if (extent && !ol.extent.isEmpty(extent)) {
-        map.getView().fit(extent, {padding: [50, 50, 50, 50], duration: 1000});
-      }
-    }
-  });
-
-  // Daftarkan layer dasar ke list UI
-  app.oLayers.push(basemap, vectorLayer);
-  addLayerToggle('OpenStreetMap', basemap);
-  addLayerToggle('Batas Wilayah Estimasi', vectorLayer);
-
-  // --- 4. Load Orthomosaic Statis ---
-  const orthoFiles = [
-    {name: 'Blok 10', base: 'Blok10_ortho_FriAug07042041062245'},
-    {name: 'Blok 8 & 9', base: 'blok89_ortho_FriAug07041830316019'},
-    {name: 'Map 1 A', base: 'Map1_ortho_FriAug07034133500887'},
-    {name: 'Map 1 B', base: 'Map1_ortho_FriAug07035357948152'},
-    {name: 'Gardu Induk', base: 'GarduInduk_ortho_FriAug07042420710957'},
-    {name: 'Blok 11 & 12', base: 'blok1112_ortho_FriAug07042400583660'}
-  ];
-
-  async function loadAllImages() {
-    for (const o of orthoFiles) {
-      const jpgUrl = o.base + '.jpg';
-      const tfwUrl = o.base + '.tfw';
-      
-      try {
-        const tfwResp = await fetch(tfwUrl);
-        if (!tfwResp.ok) throw new Error('TFW file 404');
-        const tfwTxt = await tfwResp.text();
-        const [a, b, c, d, e, f] = tfwTxt.trim().split(/\s+/).map(Number);
-        
-        const img = new Image();
-        img.src = jpgUrl;
-        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
-        
-        const minX = e;
-        const maxY = f;
-        const maxX = e + (img.width * a);
-        const minY = f + (img.height * d);
-        const extent = [minX, minY, maxX, maxY];
-        
-        const layer = new ol.layer.Image({
-          title: o.name,
-          source: new ol.source.ImageStatic({
-            url: jpgUrl,
-            imageExtent: extent,
-            projection: 'EPSG:3857',
-            imageLoadFunction: customImageLoad // Hilangkan putih secara realtime
-          }),
-          zIndex: 10,
-          visible: true
-        });
-        
-        map.addLayer(layer);
-        app.oLayers.push(layer);
-        addLayerToggle(o.name, layer, true); // true = tandai sebagai ORTHOPHOTO
-      } catch (err) {
-        console.warn('Gagal memuat image layer:', o.name, err);
-      }
-    }
-  }
-
-  loadAllImages();
-
-  // --- 5. Toggle List UI ---
-  // Inisialisasi struktur Group
+  // --- 4. Inisialisasi Panel Layer UI ---
   const listContainer = document.getElementById('layerList');
   
   // Buat grup Orthophoto
@@ -247,7 +177,7 @@ window.onload = function() {
       layer.setVisible(newState);
       div.querySelector('.check').className = 'check ' + (newState ? 'enabled' : '');
       
-      // Jika salah satu child dimatikan, uncheck group header (opsional/logic umum)
+      // Jika salah satu child dimatikan, uncheck group header
       if (isOrtho && !newState) {
          orthoGroupHeader.querySelector('.check').className = 'check';
       } else if (isOrtho && newState) {
@@ -262,10 +192,78 @@ window.onload = function() {
     if (isOrtho) {
       orthoGroupContent.appendChild(div);
     } else {
-      // Sisipkan di luar grup (di bawah)
       listContainer.appendChild(div);
     }
   }
+
+  // Auto zoom fit
+  vectorSource.once('change', function() {
+    if (vectorSource.getState() === 'ready') {
+      const extent = vectorSource.getExtent();
+      if (extent && !ol.extent.isEmpty(extent)) {
+        map.getView().fit(extent, {padding: [50, 50, 50, 50], duration: 1000});
+      }
+    }
+  });
+
+  // Daftarkan layer dasar ke list UI
+  app.oLayers.push(basemap, vectorLayer);
+  addLayerToggle('OpenStreetMap', basemap);
+  addLayerToggle('Batas Wilayah Estimasi', vectorLayer);
+
+  // --- 5. Load Orthomosaic Statis ---
+  const orthoFiles = [
+    {name: 'Blok 10', base: 'Blok10_ortho_FriAug07042041062245'},
+    {name: 'Blok 8 & 9', base: 'blok89_ortho_FriAug07041830316019'},
+    {name: 'Map 1 A', base: 'Map1_ortho_FriAug07034133500887'},
+    {name: 'Map 1 B', base: 'Map1_ortho_FriAug07035357948152'},
+    {name: 'Gardu Induk', base: 'GarduInduk_ortho_FriAug07042420710957'},
+    {name: 'Blok 11 & 12', base: 'blok1112_ortho_FriAug07042400583660'}
+  ];
+
+  async function loadAllImages() {
+    for (const o of orthoFiles) {
+      const jpgUrl = o.base + '.jpg';
+      const tfwUrl = o.base + '.tfw';
+      
+      try {
+        const tfwResp = await fetch(tfwUrl);
+        if (!tfwResp.ok) throw new Error('TFW file 404');
+        const tfwTxt = await tfwResp.text();
+        const [a, b, c, d, e, f] = tfwTxt.trim().split(/\s+/).map(Number);
+        
+        const img = new Image();
+        img.src = jpgUrl;
+        await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
+        
+        const minX = e;
+        const maxY = f;
+        const maxX = e + (img.width * a);
+        const minY = f + (img.height * d);
+        const extent = [minX, minY, maxX, maxY];
+        
+        const layer = new ol.layer.Image({
+          title: o.name,
+          source: new ol.source.ImageStatic({
+            url: jpgUrl,
+            imageExtent: extent,
+            projection: 'EPSG:3857',
+            imageLoadFunction: customImageLoad // Hilangkan putih secara realtime
+          }),
+          zIndex: 10,
+          visible: true
+        });
+        
+        map.addLayer(layer);
+        app.oLayers.push(layer);
+        addLayerToggle(o.name, layer, true); // true = tandai sebagai ORTHOPHOTO
+      } catch (err) {
+        console.warn('Gagal memuat image layer:', o.name, err);
+      }
+    }
+  }
+
+  loadAllImages();
 
   // --- 6. Event Upload Layer ---
   document.getElementById('addLayerBtn').onclick = function() {
